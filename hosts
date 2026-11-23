@@ -454,8 +454,8 @@ profeescher
 dpt-dibuix
 
 # Portátiles ThinkPad P1 Gen 5 i7 32GB para DAW1
-[daw1]
-192.168.244.[201:225]
+#[daw1]
+#192.168.244.[201:225]
 
 [dev]
 192.168.244.[226:230]
