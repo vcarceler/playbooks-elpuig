@@ -32,6 +32,7 @@
       apt:
         name: wireguard-tools
         state: present
+        update_cache: yes
 
     - include_tasks: "vpn/{{ vpn }}.yml"
 
@@ -41,6 +42,12 @@
         enabled: yes
         state: started
         daemon_reload: yes
+
+    - name: Instala prometheus-node-exporter
+      apt:
+        name: prometheus-node-exporter
+        state: present
+        update_cache: yes
 
     - name: Reboot
       reboot:
