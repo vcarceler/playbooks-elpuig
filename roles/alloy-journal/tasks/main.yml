@@ -1,0 +1,74 @@
+# Instala Grafana Alloy y envía el journal a Loki (ver defaults/main.yml)
+
+- name: alloy - Crea /etc/apt/keyrings
+  file:
+    state: directory
+    path: /etc/apt/keyrings
+    owner: root
+    group: root
+    mode: u=rwx,g=rx,o=rx
+
+- name: alloy - Descarga la clave del repositorio de Grafana
+  get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    owner: root
+    group: root
+    mode: u=rw,g=r,o=r
+
+- name: alloy - Añade el repositorio de Grafana
+  copy:
+    dest: /etc/apt/sources.list.d/grafana.sources
+    owner: root
+    group: root
+    mode: u=rw,g=r,o=r
+    content: |
+      Types: deb
+      URIs: https://apt.grafana.com
+      Suites: stable
+      Components: main
+      Signed-By: /etc/apt/keyrings/grafana.asc
+
+- name: alloy - Instala alloy
+  apt:
+    name: alloy
+    state: present
+    update_cache: yes
+  register: apt_alloy
+  retries: 10
+  delay: 30
+  until: apt_alloy is succeeded
+
+- name: alloy - El usuario alloy puede leer el journal
+  user:
+    name: alloy
+    groups: systemd-journal
+    append: yes
+  notify: reinicia alloy
+
+- name: alloy - Configuración
+  template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: u=rw,g=r,o=
+  notify: reinicia alloy
+
+- name: alloy - Argumentos del servicio
+  lineinfile:
+    path: /etc/default/alloy
+    regexp: '^CUSTOM_ARGS='
+    line: 'CUSTOM_ARGS="{{ alloy_custom_args }}"'
+  notify: reinicia alloy
+
+- name: alloy - Borra el ejemplo OTel que trae el paquete (no se usa)
+  file:
+    path: /etc/alloy/config.yaml
+    state: absent
+
+- name: alloy - Habilita y arranca el servicio
+  systemd:
+    name: alloy
+    enabled: yes
+    state: started

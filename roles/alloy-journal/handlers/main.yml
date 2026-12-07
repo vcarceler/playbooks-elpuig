@@ -1,0 +1,4 @@
+- name: reinicia alloy
+  systemd:
+    name: alloy
+    state: restarted

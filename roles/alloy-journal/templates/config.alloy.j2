@@ -1,0 +1,36 @@
+// {{ ansible_managed }}
+// Journal del equipo -> Loki (solo envío).
+// Etiquetas: job="systemd-journal", nodename=<hostname>, unit=<unit systemd>
+
+loki.write "default" {
+  endpoint {
+    url = "{{ alloy_loki_url }}"
+  }
+}
+
+loki.relabel "journal" {
+  forward_to = []
+
+  // Filtro de prioridad/unit (alloy_journal_keep_regex)
+  rule {
+    source_labels = ["__journal_priority", "__journal__systemd_unit"]
+    separator     = ";"
+    regex         = "{{ alloy_journal_keep_regex | replace('\\', '\\\\') }}"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+}
+
+loki.source.journal "journal" {
+  max_age       = "{{ alloy_journal_max_age }}"
+  relabel_rules = loki.relabel.journal.rules
+  forward_to    = [loki.write.default.receiver]
+  labels        = {
+    job      = "systemd-journal",
+    nodename = constants.hostname,
+  }
+}
