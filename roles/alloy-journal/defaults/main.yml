@@ -6,14 +6,25 @@ alloy_loki_url: "http://192.168.0.24:3100/loki/api/v1/push"
 # Al arrancar por primera vez, cuánto journal antiguo se envía.
 alloy_journal_max_age: "12h"
 
-# Filtro de entradas: se evalúa sobre "<PRIORITY>;<unit>".
+# Filtro de entradas: se evalúa sobre "<PRIORITY>;<unit>;<SYSLOG_IDENTIFIER>;<KERNEL_SUBSYSTEM>"
+# (campos vacíos si la entrada no los tiene; p. ej. kernel USB = "6;;kernel;usb").
+# La regex debe casar con la cadena completa (está anclada).
 # 1) Se descarta lo que cumple alloy_journal_drop_regex (ruido de escritorio:
 #    warnings de las sesiones de usuario, ~50 líneas por inicio de sesión).
-# 2) Del resto, se guarda lo que cumple alloy_journal_keep_regex: warning o más
-#    grave (0-4) de cualquier unit, más todo lo de las units de sesión/acceso,
-#    SMART y paquetes (snap/flatpak). Poner ".*" para enviar todo el journal.
-alloy_journal_drop_regex: "4;user@.*\\.service"
-alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper)\\.service"
+# 2) Del resto, se guarda lo que cumple alloy_journal_keep_regex:
+#    - warning o más grave (0-4) de cualquier origen;
+#    - todo lo de las units de sesión/acceso, SMART y paquetes (snap/flatpak);
+#    - notice/info de sudo, su, pkexec y polkitd (escalada de privilegios);
+#    - mensajes del kernel del subsistema USB (conexión/desconexión de dispositivos).
+#    Poner ".*" para enviar todo el journal.
+alloy_journal_drop_regex: "4;user@.*\\.service;.*"
+alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper)\\.service;.*|[0-6];.*;(sudo|su|pkexec|polkitd);.*|[0-6];.*;kernel;usb"
+
+# Límite de envío por equipo (token bucket): si un equipo entra en bucle de
+# errores se descartan las líneas por encima de este ritmo.
+# burst alto para no perder el backfill inicial (alloy_journal_max_age).
+alloy_limit_rate: 10
+alloy_limit_burst: 2000
 
 # Ficheros que se envían con job="varlogs" (paquetes instalados/actualizados).
 # Solo se leen líneas nuevas (tail_from_end).

@@ -1,6 +1,7 @@
 // {{ ansible_managed }}
 // Journal del equipo + logs de paquetes -> Loki (solo envío).
 // Journal:  job="systemd-journal", nodename=<hostname>, unit=<unit systemd>
+//           (user@<UID>.service -> user@.service, session-<N>.scope -> session.scope)
 // Ficheros: job="varlogs", nodename=<hostname>, filename=<ruta>
 
 loki.write "default" {
@@ -9,20 +10,31 @@ loki.write "default" {
   }
 }
 
+// Tope de líneas por equipo (alloy_limit_rate/s, ráfaga alloy_limit_burst)
+loki.process "limit" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.limit {
+    rate  = {{ alloy_limit_rate }}
+    burst = {{ alloy_limit_burst }}
+    drop  = true
+  }
+}
+
 loki.relabel "journal" {
   forward_to = []
 
   // Ruido de escritorio (alloy_journal_drop_regex)
   rule {
-    source_labels = ["__journal_priority", "__journal__systemd_unit"]
+    source_labels = ["__journal_priority", "__journal__systemd_unit", "__journal_syslog_identifier", "__journal__kernel_subsystem"]
     separator     = ";"
     regex         = "{{ alloy_journal_drop_regex | replace('\\', '\\\\') }}"
     action        = "drop"
   }
 
-  // Filtro de prioridad/unit (alloy_journal_keep_regex)
+  // Filtro de prioridad/unit/identificador/subsistema (alloy_journal_keep_regex)
   rule {
-    source_labels = ["__journal_priority", "__journal__systemd_unit"]
+    source_labels = ["__journal_priority", "__journal__systemd_unit", "__journal_syslog_identifier", "__journal__kernel_subsystem"]
     separator     = ";"
     regex         = "{{ alloy_journal_keep_regex | replace('\\', '\\\\') }}"
     action        = "keep"
@@ -32,12 +44,27 @@ loki.relabel "journal" {
     source_labels = ["__journal__systemd_unit"]
     target_label  = "unit"
   }
+
+  // Evita un stream por alumno/sesión: el UID y el nº de sesión siguen en el mensaje
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "user@[0-9]+\\.service"
+    target_label  = "unit"
+    replacement   = "user@.service"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex         = "session-[0-9a-z]+\\.scope"
+    target_label  = "unit"
+    replacement   = "session.scope"
+  }
 }
 
 loki.source.journal "journal" {
   max_age       = "{{ alloy_journal_max_age }}"
   relabel_rules = loki.relabel.journal.rules
-  forward_to    = [loki.write.default.receiver]
+  forward_to    = [loki.process.limit.receiver]
   labels        = {
     job      = "systemd-journal",
     nodename = constants.hostname,
@@ -55,7 +82,7 @@ local.file_match "varlogs" {
 
 loki.source.file "varlogs" {
   targets       = local.file_match.varlogs.targets
-  forward_to    = [loki.write.default.receiver]
+  forward_to    = [loki.process.limit.receiver]
   tail_from_end = true
 }
 {% endif %}
