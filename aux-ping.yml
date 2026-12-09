@@ -1,5 +1,5 @@
 ---
-- hosts: carret12_ga1
+- hosts: ada
   user: root
 
   tasks:

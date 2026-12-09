@@ -1,6 +1,7 @@
 // {{ ansible_managed }}
-// Journal del equipo -> Loki (solo envío).
-// Etiquetas: job="systemd-journal", nodename=<hostname>, unit=<unit systemd>
+// Journal del equipo + logs de paquetes -> Loki (solo envío).
+// Journal:  job="systemd-journal", nodename=<hostname>, unit=<unit systemd>
+// Ficheros: job="varlogs", nodename=<hostname>, filename=<ruta>
 
 loki.write "default" {
   endpoint {
@@ -10,6 +11,14 @@ loki.write "default" {
 
 loki.relabel "journal" {
   forward_to = []
+
+  // Ruido de escritorio (alloy_journal_drop_regex)
+  rule {
+    source_labels = ["__journal_priority", "__journal__systemd_unit"]
+    separator     = ";"
+    regex         = "{{ alloy_journal_drop_regex | replace('\\', '\\\\') }}"
+    action        = "drop"
+  }
 
   // Filtro de prioridad/unit (alloy_journal_keep_regex)
   rule {
@@ -34,3 +43,19 @@ loki.source.journal "journal" {
     nodename = constants.hostname,
   }
 }
+
+{% if alloy_varlogs_files | length > 0 %}
+local.file_match "varlogs" {
+  path_targets = [
+{% for f in alloy_varlogs_files %}
+    {"__path__" = "{{ f }}", "job" = "varlogs", "nodename" = constants.hostname},
+{% endfor %}
+  ]
+}
+
+loki.source.file "varlogs" {
+  targets       = local.file_match.varlogs.targets
+  forward_to    = [loki.write.default.receiver]
+  tail_from_end = true
+}
+{% endif %}

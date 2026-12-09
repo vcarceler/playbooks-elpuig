@@ -6,10 +6,20 @@ alloy_loki_url: "http://192.168.0.24:3100/loki/api/v1/push"
 # Al arrancar por primera vez, cuánto journal antiguo se envía.
 alloy_journal_max_age: "12h"
 
-# Filtro de entradas: se guarda "<PRIORITY>;<unit>" si cumple esta regex.
-# Por defecto: warning o más grave (0-4) de cualquier unit, más todo lo de las
-# units de sesión/acceso. Poner ".*" para enviar todo el journal.
-alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin)\\.service"
+# Filtro de entradas: se evalúa sobre "<PRIORITY>;<unit>".
+# 1) Se descarta lo que cumple alloy_journal_drop_regex (ruido de escritorio:
+#    warnings de las sesiones de usuario, ~50 líneas por inicio de sesión).
+# 2) Del resto, se guarda lo que cumple alloy_journal_keep_regex: warning o más
+#    grave (0-4) de cualquier unit, más todo lo de las units de sesión/acceso,
+#    SMART y paquetes (snap/flatpak). Poner ".*" para enviar todo el journal.
+alloy_journal_drop_regex: "4;user@.*\\.service"
+alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper)\\.service"
+
+# Ficheros que se envían con job="varlogs" (paquetes instalados/actualizados).
+# Solo se leen líneas nuevas (tail_from_end).
+alloy_varlogs_files:
+  - /var/log/apt/history.log
+  - /var/log/unattended-upgrades/unattended-upgrades.log
 
 # Argumentos extra del servicio: UI solo en localhost y sin estadísticas a Grafana Labs.
 alloy_custom_args: "--server.http.listen-addr=127.0.0.1:12345 --disable-reporting"

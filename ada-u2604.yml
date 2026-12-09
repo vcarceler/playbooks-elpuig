@@ -20,6 +20,7 @@
       vars:
         base_hostname: "ada"
           #- chrony-sources
+    - alloy-journal  
     - ubuntu-desktop-minimal
     - software
       #- gnome-dconf-2404
@@ -28,6 +29,7 @@
     - lxd-dir
     - glpi-agent
     - convidat-pam
+    - authd
     - apagado-1455
     - apagado-2130
 

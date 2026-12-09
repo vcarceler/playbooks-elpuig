@@ -39,10 +39,10 @@
   delay: 30
   until: apt_alloy is succeeded
 
-- name: alloy - El usuario alloy puede leer el journal
+- name: alloy - El usuario alloy puede leer el journal y /var/log
   user:
     name: alloy
-    groups: systemd-journal
+    groups: systemd-journal,adm
     append: yes
   notify: reinicia alloy
 
