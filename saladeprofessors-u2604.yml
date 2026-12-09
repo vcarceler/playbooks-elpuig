@@ -20,6 +20,7 @@
       vars:
         base_hostname: "saladeprofessors"
           #- chrony-sources
+    - alloy-journal
     - ubuntu-desktop-minimal
     - software
       #- gnome-dconf-2404

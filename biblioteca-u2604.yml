@@ -20,6 +20,7 @@
       vars:
         base_hostname: "biblioteca"
           #- chrony-sources
+    - alloy-journal
     - ubuntu-desktop-minimal
     - software
       #- gnome-dconf-2404
