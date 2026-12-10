@@ -1,0 +1,47 @@
+---
+# systemd >= 256 (Ubuntu 26.04) espera a /dev/tpm0 y /dev/tpmrm0 si el firmware
+# anuncia un TPM2 (tabla ACPI TPM2). En algunos Lenovo 81M9 (Celeron N4120) la
+# BIOS publica la tabla pero el kernel nunca crea el dispositivo, así que el
+# arranque se queda ~90 s esperando hasta el timeout ("Timed out waiting for
+# device dev-tpm0.device").
+#
+# Solución: arrancar con systemd.tpm2_wait=0, pero solo en los equipos que
+# tienen la tabla TPM2 y no tienen el dispositivo. Si más adelante se activa el
+# TPM (PTT en la BIOS) y aparece /dev/tpmrm0, se quita el parámetro.
+#
+# Comprobado en alumne-0-138 el 2026-12-09: login a los 14 s (antes ~95 s).
+
+- name: tpm2-wait-off - ¿El firmware anuncia un TPM2 (tabla ACPI)?
+  ansible.builtin.stat:
+    path: /sys/firmware/acpi/tables/TPM2
+  register: tpm2_acpi_table
+
+- name: tpm2-wait-off - ¿El kernel ha creado /dev/tpmrm0?
+  ansible.builtin.stat:
+    path: /dev/tpmrm0
+  register: tpm2_dev
+
+- name: tpm2-wait-off - Arrancar sin esperar al TPM (systemd.tpm2_wait=0)
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/90-no-tpm-wait.cfg
+    content: |
+      # Gestionado por Ansible (role tpm2-wait-off).
+      # La BIOS anuncia un TPM2 que el kernel no expone; sin esto, el arranque
+      # espera 90 s a dev-tpm0.device.
+      GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT systemd.tpm2_wait=0"
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+    - tpm2_acpi_table.stat.exists
+    - not tpm2_dev.stat.exists
+  notify:
+    - update-grub
+
+- name: tpm2-wait-off - Quitar el parámetro si el TPM ya funciona
+  ansible.builtin.file:
+    path: /etc/default/grub.d/90-no-tpm-wait.cfg
+    state: absent
+  when: tpm2_dev.stat.exists
+  notify:
+    - update-grub
