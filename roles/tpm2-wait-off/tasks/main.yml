@@ -45,3 +45,9 @@
   when: tpm2_dev.stat.exists
   notify:
     - update-grub
+
+# Ejecuta update-grub ya: si un role posterior falla, los handlers del final
+# del play no se ejecutarían y, como el fichero ya existiría, la siguiente
+# pasada no volvería a notificar (grub se quedaría sin actualizar).
+- name: tpm2-wait-off - Ejecutar update-grub ahora si hace falta
+  ansible.builtin.meta: flush_handlers
