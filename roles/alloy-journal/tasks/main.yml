@@ -32,7 +32,7 @@
 - name: alloy - Instala alloy
   apt:
     name: alloy
-    state: present
+    state: latest
     update_cache: yes
   register: apt_alloy
   retries: 10
