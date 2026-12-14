@@ -18,7 +18,7 @@ alloy_journal_max_age: "12h"
 #    - mensajes del kernel del subsistema USB (conexión/desconexión de dispositivos).
 #    Poner ".*" para enviar todo el journal.
 alloy_journal_drop_regex: "4;user@.*\\.service;.*"
-alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper|vasilisa|report-idalu)\\.service;.*|[0-6];(cron|virtualbox|dkms|fwupd)\\.service;.*|[0-5];NetworkManager\\.service;.*|[0-6];.*;(sudo|su|pkexec|polkitd);.*|[0-6];.*;kernel;usb"
+alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper|vasilisa|report-idalu)\\.service;.*|[0-6];(cron|virtualbox|dkms|fwupd)\\.service;.*|[0-6];NetworkManager\\.service;.*|[0-6];.*;(sudo|su|pkexec|polkitd);.*|[0-6];.*;kernel;usb"
 
 # Límite de envío por equipo (token bucket): si un equipo entra en bucle de
 # errores se descartan las líneas por encima de este ritmo.
