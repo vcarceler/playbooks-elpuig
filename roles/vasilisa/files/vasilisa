@@ -160,7 +160,7 @@ then
 	log "Lanzando unattended-upgrade"
 	dpkg --configure -a
 	apt -y --fix-broken install
-	apt -qq update
+	apt -q update
 	unattended-upgrade
 	log "Actualizaciones de unattended-upgrade completadas"
 fi
