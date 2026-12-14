@@ -22,8 +22,9 @@
 SCRIPT=`basename $0`
 
 function log () {
-        logger -p user.warning -t $SCRIPT $1
-	echo $1 | systemd-cat -t $SCRIPT -p info
+	echo "<4>$1"
+        #logger -p user.warning -t $SCRIPT $1
+	#echo $1 | systemd-cat -t $SCRIPT -p info
 }
 
 log "There is something to do?"
