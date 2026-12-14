@@ -59,7 +59,7 @@ fi
 if [ -f /usr/bin/flatpak ]
 then
     log "Borro runtimes de flatpak huérfanos."
-    flatpak uninstall --unused -y
+    flatpak uninstall --unused -y --noninteractive
 fi
 
 #
@@ -180,7 +180,7 @@ then
 	done
 
 	log "Comprobando actualizaciones flatpak"
-	flatpak -y update || flatpak repair
+	flatpak -y --noninteractive update || flatpak repair
 	log "Actualizaciones flatpak aplicadas"
 fi
 
@@ -201,7 +201,7 @@ SIRIN='/opt/sirin'
 if [ -f $SIRIN ]
 then
 	log "Haciendo una petición a Sirin"
-	wget -O /dev/null -i $SIRIN
+	wget -nv -O /dev/null -i $SIRIN
 	log "Petición a Sirin completada"
 fi
 
