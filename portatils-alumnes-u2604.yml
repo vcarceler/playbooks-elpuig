@@ -21,6 +21,7 @@
     - role: cambia-hostname-wg0
       vars:
         base_hostname: "alumne"
+    - alloy-journal
     - timesyncd-ntp
     - ubuntu-desktop-minimal
     - software
