@@ -1,0 +1,17 @@
+---
+# Colas IPP Everywhere (driverless). Cada playbook define su lista en
+# "impresoras". La URI tiene que acabar en /ipp: con /ipp/print,
+# "lpadmin -m everywhere" falla en las Konica.
+impresoras: []
+#  - nombre: Konica-A
+#    uri: ipp://10.241.14.196/ipp
+#    ubicacion: Sala de profesores
+#    descripcion: Konica bizhub 4051i (B/N)
+#    opciones:                      # opcional, valores por defecto de la cola
+#      Duplex: DuplexNoTumble
+
+# Impresora por defecto (opcional, "" = no tocar)
+impresora_por_defecto: ""
+
+# Segundos de espera de lpadmin -m everywhere (consulta la impresora por IPP)
+impresoras_timeout: 90

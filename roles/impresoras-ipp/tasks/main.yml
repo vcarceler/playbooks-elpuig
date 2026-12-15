@@ -1,0 +1,69 @@
+---
+- name: impresoras - CUPS instalado
+  apt:
+    name: cups
+    state: present
+
+- name: impresoras - Colas que ya existen
+  command: lpstat -e
+  register: impresoras_existentes
+  changed_when: false
+  failed_when: false
+
+- name: impresoras - Crea las colas que faltan (IPP Everywhere)
+  command: >-
+    timeout {{ impresoras_timeout }}
+    lpadmin -p {{ item.nombre }} -E
+    -v {{ item.uri }}
+    -m everywhere
+    -L "{{ item.ubicacion | default('') }}"
+    -D "{{ item.descripcion | default(item.nombre) }}"
+  loop: "{{ impresoras }}"
+  loop_control:
+    label: "{{ item.nombre }}"
+  when: item.nombre not in impresoras_existentes.stdout_lines
+  register: impresoras_creadas
+  # Si la impresora está apagada o no contesta, el playbook sigue:
+  # se avisa y se vuelve a intentar en la siguiente ejecución.
+  failed_when: false
+
+- name: impresoras - Aviso de colas que no se han podido crear
+  debug:
+    msg: "No se ha podido crear {{ item.item.nombre }} ({{ item.item.uri }}): rc={{ item.rc }} {{ item.stderr | default('') }}"
+  loop: "{{ impresoras_creadas.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.nombre }}"
+  when: item.rc is defined and item.rc != 0
+
+- name: impresoras - Lista plana de opciones (cola, clave, valor)
+  set_fact:
+    impresoras_opciones_planas: >-
+      {%- set out = [] -%}
+      {%- for p in impresoras -%}
+      {%-   for k, v in (p.opciones | default({})).items() -%}
+      {%-     set _ = out.append({'nombre': p.nombre, 'clave': k, 'valor': v}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: impresoras - Opciones por defecto de cada cola
+  shell: |
+    lpstat -p {{ item.nombre }} >/dev/null 2>&1 || { echo sin-cola; exit 0; }
+    if lpoptions -p {{ item.nombre }} | tr ' ' '\n' | grep -qx '{{ item.clave }}={{ item.valor }}'; then
+      echo sin-cambios
+    else
+      lpadmin -p {{ item.nombre }} -o {{ item.clave }}-default={{ item.valor }} && echo cambiado
+    fi
+  loop: "{{ impresoras_opciones_planas }}"
+  loop_control:
+    label: "{{ item.nombre }} {{ item.clave }}={{ item.valor }}"
+  register: impresoras_opciones
+  changed_when: "'cambiado' in impresoras_opciones.stdout"
+
+- name: impresoras - Impresora por defecto
+  command: lpadmin -d {{ impresora_por_defecto }}
+  when:
+    - impresora_por_defecto | length > 0
+    - impresora_por_defecto in impresoras_existentes.stdout_lines
+      or impresora_por_defecto in (impresoras_creadas.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0) | map(attribute='item.nombre') | list)
+  changed_when: false

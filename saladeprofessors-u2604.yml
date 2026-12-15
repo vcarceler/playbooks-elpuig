@@ -23,7 +23,28 @@
     - alloy-journal
     - ubuntu-desktop-minimal
     - software
-      #- gnome-dconf-2404
+    - role: impresoras-ipp
+      vars:
+        impresoras:
+          - nombre: Konica-A
+            uri: ipp://10.241.14.196/ipp
+            ubicacion: Sala de profesores
+            descripcion: Konica bizhub 4051i (B/N)
+            opciones:
+              Duplex: DuplexNoTumble
+          - nombre: Konica-B
+            uri: ipp://10.241.14.193/ipp
+            ubicacion: Sala de profesores
+            descripcion: Konica bizhub C251i (color)
+            opciones:
+              Duplex: DuplexNoTumble
+          - nombre: Konica-C
+            uri: ipp://10.241.14.197/ipp
+            ubicacion: Sala de profesores
+            descripcion: Konica bizhub 4050i (B/N)
+            opciones:
+              Duplex: DuplexNoTumble
+        impresora_por_defecto: Konica-A
     - wireshark
     - kvm
     - lxd-dir
