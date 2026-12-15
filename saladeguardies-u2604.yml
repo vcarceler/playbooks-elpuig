@@ -23,7 +23,16 @@
     - alloy-journal
     - ubuntu-desktop-minimal
     - software
-      #- gnome-dconf-2404
+    - role: impresoras-ipp
+      vars:
+        impresoras:
+          - nombre: Konica
+            uri: ipp://10.241.14.195/ipp
+            ubicacion: Sala de guardias
+            descripcion: Konica bizhub 4050i (B/N)
+            opciones:
+              Duplex: DuplexNoTumble
+        impresora_por_defecto: Konica
     - wireshark
     - kvm
     - lxd-dir
