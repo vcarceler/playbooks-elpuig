@@ -20,8 +20,16 @@ do
 	# Comprobamos si hay peticiones pendientes
 	n=`wget http://127.0.0.1:8081/getnumberofrequests/$x -O -`
 	echo "Para la etiqueta $x hay $n peticiones pendientes."
-	if [ $n -gt 0 ]
+	if [ "${n:-0}" -gt 0 ]
 	then
+
+        if ! ansible-playbook -i $playbooks/hosts $playbooks/$x --syntax-check > /dev/null
+        then
+            echo "ERROR: $x no pasa --syntax-check ($n peticiones siguen pendientes)"
+            logger -t procesa_peticiones_init "ERROR: $x no pasa --syntax-check, $n peticiones pendientes"
+            continue
+        fi
+
 		hosts=`wget http://127.0.0.1:8081/gethosts/$secret/$x -O -`
 		echo "Lanzo ansible-playbook -i $playbooks/hosts $playbooks/$x --limit=$hosts"
 		nice ansible-playbook -i $playbooks/hosts $playbooks/$x --limit=$hosts &
