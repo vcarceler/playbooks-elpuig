@@ -1,0 +1,115 @@
+---
+# auto-init.yml: first initialisation of a freshly installed PC (option C, 2026-12-15).
+#
+# The client calls /register/auto-init.yml after the unattended install. The launcher
+# runs this playbook with --limit <IPs>. Play 1 is the guard: a host that fails here
+# drops out of the later plays. Then each entry playbook only acts on its own group
+# (hosts: <group>), so the inventory decides which playbook a host gets.
+#
+# Manual test:
+#   ansible-playbook auto-init.yml --limit 192.168.22.150
+#   ansible-playbook auto-init.yml --limit 192.168.22.150 -e forzar_init=true   # ignore /opt/vasilisa
+#   ansible-playbook auto-init.yml --limit 192.168.22.150 --tags guard          # guard only, change nothing
+
+- name: Guard de auto-init
+  hosts: all
+  user: root
+  gather_facts: false
+  tags: [guard, always]
+
+  vars:
+    forzar_init: false
+    # Groups that have an entry playbook below. Keep in step with the imports.
+    grupos_init:
+      - ada
+      - aif
+      - aula-108
+      - aula305
+      - biblioteca
+      - chomsky
+      - darwin
+      - escher
+      - snowden
+      - stallman
+      - tecno
+      - tesla
+      - torvalds
+      - turing
+      - dpt_inf
+      - saladeguardies
+      - saladeprofessors
+      - init-docents
+      - init_portatils_alumnes
+      - carret10_smx2c
+      - carret11_af1
+      - carret13_smx2d
+      - carret14_asix1
+      - portatils_ad1
+      - portatils_af2
+      - portatils_dev
+      - portatils_prestec
+
+  tasks:
+    - name: Sin --limit no se ejecuta (hosts all = todo el inventario)
+      fail:
+        msg: "auto-init.yml necesita --limit <IP>"
+      when: ansible_limit is not defined
+      run_once: true
+      delegate_to: localhost
+      any_errors_fatal: true
+
+    - name: Grupos de init a los que pertenece el host
+      set_fact:
+        auto_init_grupos: "{{ group_names | intersect(grupos_init) }}"
+
+    - name: El host debe estar en exactamente un grupo de init
+      fail:
+        msg: "{{ inventory_hostname }} está en {{ auto_init_grupos | length }} grupos de init: {{ auto_init_grupos }}"
+      when: auto_init_grupos | length != 1
+
+    - name: ¿Ya inicializado? (/opt/vasilisa)
+      stat:
+        path: /opt/vasilisa
+      register: auto_init_vasilisa
+
+    - name: No reinicializar un equipo que ya tiene Vasilisa
+      fail:
+        msg: "{{ inventory_hostname }} ya tiene /opt/vasilisa (usa -e forzar_init=true para forzar)"
+      when: auto_init_vasilisa.stat.exists and not (forzar_init | bool)
+
+    - name: Playbook que se aplicará
+      debug:
+        msg: "{{ inventory_hostname }} → grupo {{ auto_init_grupos[0] }}"
+
+# Entry playbooks. Each one has hosts: <group>, so hosts from other groups skip it.
+# Aulas
+- import_playbook: ada-u2604.yml
+- import_playbook: aif-u2604.yml
+- import_playbook: aula-108-u2604.yml
+- import_playbook: aula305-u2604.yml
+- import_playbook: biblioteca-u2604.yml
+- import_playbook: chomsky-u2604.yml
+- import_playbook: darwin-u2604.yml
+- import_playbook: escher-u2604.yml
+- import_playbook: snowden-u2604.yml
+- import_playbook: stallman-u2604.yml
+- import_playbook: tecno-u2604.yml
+- import_playbook: tesla-u2604.yml
+- import_playbook: torvalds-u2604.yml
+- import_playbook: turing-u2604.yml
+# Departamentos y salas
+- import_playbook: dpt-inf-u2604.yml
+- import_playbook: saladeguardies-u2604.yml
+- import_playbook: saladeprofessors-u2604.yml
+# Portátiles: init (WiFi IP → VPN, then they register their normal playbook)
+- import_playbook: init-docents-u2604.yml
+- import_playbook: init-alumnes-u2604.yml
+# Carros y portátiles por grupo
+- import_playbook: carret10-smx2c-u2604.yml
+- import_playbook: carret11-af1-u2604.yml
+- import_playbook: carret13-smx2d-u2604.yml
+- import_playbook: carret14-asix1-u2604.yml
+- import_playbook: portatils-ad1-u2604.yml
+- import_playbook: portatils-af2-u2604.yml
+- import_playbook: portatils-dev-u2604.yml
+- import_playbook: portatils-prestec-u2604.yml

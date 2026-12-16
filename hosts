@@ -402,6 +402,8 @@ Lenovo-V510
 192.168.17.28
 # junto a la ventana
 192.168.17.29
+# Test auto-init
+192.168.17.104
 
 [dpt-ing]
 192.168.17.45
