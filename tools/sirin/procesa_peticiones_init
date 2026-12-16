@@ -1,0 +1,35 @@
+#!/bin/bash
+
+#
+# Procesa las peticiones pendientes para cada una de las etiquetas.
+#
+
+# venv's python
+#PYTHON="/home/vcarceler/sirin/venv/bin/python"
+# Sirin's manage.py
+#MANAGE="/home/vcarceler/sirin/sirin/manage.py"
+
+secret=`cat /home/vcarceler/playbooks-elpuig/secrets/sirin-init-password`
+
+# ARA
+playbooks="/home/vcarceler/playbooks-elpuig"
+export ANSIBLE_CALLBACK_PLUGINS="$(python3 -m ara.setup.callback_plugins)"
+
+for x in auto-init.yml
+do
+	# Comprobamos si hay peticiones pendientes
+	n=`wget http://127.0.0.1:8081/getnumberofrequests/$x -O -`
+	echo "Para la etiqueta $x hay $n peticiones pendientes."
+	if [ $n -gt 0 ]
+	then
+		hosts=`wget http://127.0.0.1:8081/gethosts/$secret/$x -O -`
+		echo "Lanzo ansible-playbook -i $playbooks/hosts $playbooks/$x --limit=$hosts"
+		nice ansible-playbook -i $playbooks/hosts $playbooks/$x --limit=$hosts &
+	else
+		echo No hay nada que hacer
+	fi
+done
+
+echo "Esperando que acaben las tareas ansible-playbook..."
+wait
+echo "Todos los playbooks de ansible se han completado."
