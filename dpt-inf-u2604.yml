@@ -16,9 +16,9 @@
       vars:
         sirin: "http://192.168.17.18:8080/register/dpt-inf-u2604.yml"
     - activate-unattended-upgrades
-    - role: cambia-hostname
+    - role: alloy-journal
       vars:
-        base_hostname: "dpt-inf"
+        alloy_loki_url: "http://192.168.17.18:3500/loki/api/v1/push"
           #- chrony-sources
     - alloy-journal
     - ubuntu-desktop-minimal

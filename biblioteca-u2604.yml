@@ -20,7 +20,9 @@
       vars:
         base_hostname: "biblioteca"
           #- chrony-sources
-    - alloy-journal
+    - role: alloy-journal
+      vars:
+        alloy_loki_url: "http://192.168.240.18:3500/loki/api/v1/push"
     - ubuntu-desktop-minimal
     - software
       #- gnome-dconf-2404
