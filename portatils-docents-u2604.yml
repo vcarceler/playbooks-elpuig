@@ -20,6 +20,9 @@
     - role: cambia-hostname-wg0
       vars:
         base_hostname: "docent"
+    - role: alloy-journal
+      vars:
+        alloy_loki_url: "http://10.0.0.2:3500/loki/api/v1/push"
     - ubuntu-desktop-minimal
     - software
     - wireshark

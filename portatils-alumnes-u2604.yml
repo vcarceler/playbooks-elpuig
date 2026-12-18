@@ -21,7 +21,9 @@
     - role: cambia-hostname-wg0
       vars:
         base_hostname: "alumne"
-    - alloy-journal
+    - role: alloy-journal
+      vars:
+        alloy_loki_url: "http://10.0.0.2:3500/loki/api/v1/push"
     - timesyncd-ntp
     - ubuntu-desktop-minimal
     - software
