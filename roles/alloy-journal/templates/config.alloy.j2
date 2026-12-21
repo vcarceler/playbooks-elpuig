@@ -32,6 +32,16 @@ loki.relabel "journal" {
     action        = "drop"
   }
 
+  // Kernel e init: se marcan para quedarse solo con las líneas de arranque
+  // (ver loki.process "arranque")
+  rule {
+    source_labels = ["__journal_priority", "__journal__systemd_unit", "__journal_syslog_identifier", "__journal__kernel_subsystem"]
+    separator     = ";"
+    regex         = "{{ alloy_journal_arranque_marca_regex | replace('\\', '\\\\') }}"
+    target_label  = "filtro_arranque"
+    replacement   = "1"
+  }
+
   // Filtro de prioridad/unit/identificador/subsistema (alloy_journal_keep_regex)
   rule {
     source_labels = ["__journal_priority", "__journal__systemd_unit", "__journal_syslog_identifier", "__journal__kernel_subsystem"]
@@ -61,10 +71,26 @@ loki.relabel "journal" {
   }
 }
 
+// De las líneas marcadas (kernel/init) solo pasan las de arranque:
+// opciones del kernel y target por defecto (recovery/rescue/emergency)
+loki.process "arranque" {
+  forward_to = [loki.process.limit.receiver]
+
+  stage.match {
+    selector            = "{filtro_arranque=\"1\"} !~ \"{{ alloy_journal_arranque_regex | replace('\\', '\\\\') }}\""
+    action              = "drop"
+    drop_counter_reason = "arranque_ruido"
+  }
+
+  stage.label_drop {
+    values = ["filtro_arranque"]
+  }
+}
+
 loki.source.journal "journal" {
   max_age       = "{{ alloy_journal_max_age }}"
   relabel_rules = loki.relabel.journal.rules
-  forward_to    = [loki.process.limit.receiver]
+  forward_to    = [loki.process.arranque.receiver]
   labels        = {
     job      = "systemd-journal",
     nodename = constants.hostname,
