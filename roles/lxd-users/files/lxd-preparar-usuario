@@ -1,0 +1,293 @@
+#!/usr/bin/python3 -I
+"""Prepara LXD para un usuario SIN meterlo en el grupo lxd (equivale a root).
+
+Uso (root, idempotente):  lxd-preparar-usuario <usuario>
+
+Deja lo mismo que lxd-user en el primer uso (proyecto restringido user-<UID> y
+certificado limitado a ese proyecto), pero con la red común lxdbr0 en vez de
+una lxdbr-<UID>. lxd-user no repite su preparación si existe users/<UID>.
+Si el proyecto ya existía, corrige restricciones, certificado y red.
+
+Si el proyecto era de otro usuario (UID reutilizado): vacío, se reasigna; con
+contenedores o volúmenes, se deniega el acceso hasta que root lo revise.
+
+Escribe "CAMBIO ..." si modifica algo y "AVISO ..." si algo requiere atención.
+"""
+import base64
+import fcntl
+import http.client
+import json
+import os
+import pwd
+import re
+import shutil
+import socket
+import subprocess
+import sys
+
+os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+SOCKET = os.environ.get("LXD_SOCKET", "/var/snap/lxd/common/lxd/unix.socket")
+MARCAS = os.environ.get("LXD_MARCAS", "/var/lib/lxd-users")
+DUENO = "user.lxd-users.usuario"
+BASE = os.environ.get("LXD_USERS_DIR", "/var/snap/lxd/common/lxd-user/users")
+RED = os.environ.get("LXD_RED", "lxdbr0")
+POOL = os.environ.get("LXD_POOL", "default")
+
+
+class ErrorLXD(Exception):
+    pass
+
+
+class Conexion(http.client.HTTPConnection):
+    def __init__(self):
+        super().__init__("lxd")
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(SOCKET)
+
+
+def api(metodo, ruta, datos=None):
+    con = Conexion()
+    try:
+        con.request(metodo, ruta, None if datos is None else json.dumps(datos),
+                    {"Content-Type": "application/json"})
+        r = json.loads(con.getresponse().read())
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise ErrorLXD(f"{metodo} {ruta}: {e}")
+    finally:
+        con.close()
+    if r["type"] == "error":
+        raise ErrorLXD(f"{metodo} {ruta}: {r['error']}")
+    if r["type"] == "async":
+        op = api("GET", r["operation"].split("?")[0] + "/wait")
+        if op.get("err"):
+            raise ErrorLXD(f"{metodo} {ruta}: {op['err']}")
+        return None
+    return r.get("metadata")
+
+
+def es_de_otro(p, usuario, uid):
+    """El proyecto pertenece a un usuario anterior con el mismo UID."""
+    if DUENO in p["config"]:
+        return p["config"][DUENO] != usuario
+    # Creado por lxd-user: User restricted project for "nombre" (uid)
+    m = re.match(r'User restricted project for "?([^"\s]+)"?', p["description"])
+    return bool(m) and m.group(1) not in (usuario, uid, f"user-{uid}")
+
+
+def openssl(*args, **kw):
+    return subprocess.run(["openssl", *args], check=True, capture_output=True, **kw).stdout
+
+
+def main():
+    if os.geteuid() != 0:
+        sys.exit("Hay que ejecutarlo como root")
+    if len(sys.argv) != 2:
+        sys.exit(f"Uso: {sys.argv[0]} <usuario>")
+    try:
+        u = pwd.getpwnam(sys.argv[1])
+    except KeyError:
+        sys.exit(f"{sys.argv[1]}: no existe")
+
+    os.makedirs(MARCAS, 0o700, exist_ok=True)
+    cerrojo = open(f"{MARCAS}/.cerrojo", "w")
+    fcntl.flock(cerrojo, fcntl.LOCK_EX)
+
+    uid, gid = str(u.pw_uid), str(u.pw_gid)
+    marca = f"{MARCAS}/{uid}"
+    completo = True
+    proyecto, vieja = f"user-{uid}", f"lxdbr-{uid}"
+    r_proy = f"/1.0/projects/{proyecto}"
+    r_perfil = f"/1.0/profiles/default?project={proyecto}"
+
+    def cambio(t):
+        print(f"CAMBIO {u.pw_name}({uid}): {t}")
+
+    def aviso(t):
+        print(f"AVISO {u.pw_name}({uid}): {t}")
+
+    restricciones = {
+        "restricted": "true",
+        "restricted.containers.nesting": "allow",
+        "restricted.devices.disk": "allow",
+        "restricted.devices.disk.paths": u.pw_dir,
+        "restricted.devices.gpu": "allow",
+        "restricted.idmap.uid": uid,
+        "restricted.idmap.gid": gid,
+        "restricted.networks.access": RED,
+        DUENO: u.pw_name,
+    }
+    descripcion = f'User restricted project for "{u.pw_name}" ({uid})'
+    perfil = {
+        "description": "Default LXD profile",
+        "config": {"raw.idmap": f"uid {uid} {uid}\ngid {gid} {gid}"},
+        "devices": {
+            "root": {"type": "disk", "path": "/", "pool": POOL},
+            "eth0": {"type": "nic", "name": "eth0", "network": RED},
+        },
+    }
+
+    # 1. Proyecto y perfil
+    denegado = reasignar = False
+    proyectos = {p["name"]: p for p in api("GET", "/1.0/projects?recursion=1")}
+    if proyecto not in proyectos:
+        api("POST", "/1.0/projects", {
+            "name": proyecto,
+            "description": descripcion,
+            "config": {
+                "features.images": "true",
+                "features.networks": "false",
+                "features.networks.zones": "true",
+                "features.profiles": "true",
+                "features.storage.volumes": "true",
+                "features.storage.buckets": "true",
+                **restricciones,
+            },
+        })
+        api("PUT", r_perfil, perfil)
+        cambio(f"proyecto {proyecto} creado con la red {RED}")
+    else:
+        p = proyectos[proyecto]
+        if es_de_otro(p, u.pw_name, uid):
+            contenido = [x for x in p.get("used_by") or []
+                         if not x.startswith(("/1.0/profiles/", "/1.0/images/"))]
+            if contenido:
+                denegado = True
+                aviso(f"{proyecto} es de un usuario anterior y tiene contenido ({p['description']}); "
+                      "acceso DENEGADO hasta que root lo revise")
+            else:
+                p["description"] = descripcion
+                reasignar = True
+
+        def pon_config(red):
+            # Se conservan las demás claves; de restricted.* solo las previstas
+            # (y restricted.snapshots, que se puede abrir a propósito).
+            nueva = {k: v for k, v in p["config"].items()
+                     if not k.startswith("restricted") or k == "restricted.snapshots"}
+            nueva.update(restricciones)
+            nueva["restricted.networks.access"] = red
+            if nueva == p["config"]:
+                return False
+            api("PUT", r_proy, {"description": p["description"], "config": nueva})
+            p["config"] = nueva
+            return True
+
+        if reasignar:
+            pon_config(f"{vieja},{RED}")
+            api("PUT", r_perfil, perfil)
+            cambio(f"{proyecto} estaba vacío y pasa a este usuario")
+
+        actual = api("GET", r_perfil)
+        disp = actual["devices"]
+        incompleto = "root" not in disp or "eth0" not in disp
+        en_vieja = disp.get("eth0", {}).get("network") == vieja
+        red = RED
+        try:
+            if denegado:
+                pass
+            elif incompleto or en_vieja:
+                activas = [i["name"] for i in api("GET", f"/1.0/instances?recursion=1&project={proyecto}")
+                           if i["status"] != "Stopped"]
+                if en_vieja and activas:
+                    aviso(f"sigue en la red {vieja}: contenedores en marcha ({', '.join(activas)}). "
+                          "Se cambiará cuando estén parados")
+                    red = f"{vieja},{RED}"
+                    completo = False
+                    if pon_config(red):
+                        cambio(f"restricciones de {proyecto} corregidas")
+                else:
+                    pon_config(f"{vieja},{RED}")
+                    if incompleto:
+                        nuevo = {"description": actual["description"],
+                                 "config": {**perfil["config"], **actual["config"]},
+                                 "devices": {**perfil["devices"], **disp}}
+                    else:
+                        nuevo = {k: actual[k] for k in ("description", "config", "devices")}
+                    if en_vieja:
+                        nuevo["devices"]["eth0"] = {**disp["eth0"], "network": RED}
+                    api("PUT", r_perfil, nuevo)
+                    cambio(f"perfil default de {proyecto} corregido (red {RED})")
+            if not denegado and red == RED and pon_config(RED):
+                cambio(f"restricciones de {proyecto} corregidas")
+        except ErrorLXD as e:
+            completo = False
+            aviso(f"no se han podido aplicar todas las restricciones: {e}")
+
+    # 2. Certificado que usa lxd-user para este UID
+    destino, temporal = f"{BASE}/{uid}", None
+    if not os.path.isdir(os.path.dirname(BASE)):
+        os.makedirs(os.path.dirname(BASE), 0o711)
+    os.makedirs(BASE, 0o700, exist_ok=True)
+    if os.path.isfile(f"{destino}/client.crt") and os.path.isfile(f"{destino}/client.key"):
+        crt = f"{destino}/client.crt"
+    else:
+        shutil.rmtree(destino, ignore_errors=True)
+        temporal = f"{BASE}/.{uid}.nuevo"
+        shutil.rmtree(temporal, ignore_errors=True)
+        os.mkdir(temporal, 0o700)
+        crt = f"{temporal}/client.crt"
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1",
+                "-nodes", "-keyout", f"{temporal}/client.key", "-out", crt, "-days", "3650",
+                "-subj", f"/O=LXD/CN=lxd-user-{uid}", "-addext", "extendedKeyUsage=clientAuth")
+        os.chmod(f"{temporal}/client.key", 0o600)
+
+    huella = openssl("x509", "-in", crt, "-noout", "-fingerprint", "-sha256").decode()
+    huella = huella.split("=")[1].strip().replace(":", "").lower()
+    certs = {c["fingerprint"]: c for c in api("GET", "/1.0/certificates?recursion=1")}
+    limite = {"restricted": True, "projects": [proyecto]}
+    if denegado:
+        # Con users/<UID> presente y el certificado sin confianza, lxd-user no da acceso.
+        if huella in certs:
+            api("DELETE", f"/1.0/certificates/{huella}")
+            cambio("certificado retirado")
+    elif huella not in certs:
+        der = base64.b64encode(openssl("x509", "-in", crt, "-outform", "der")).decode()
+        api("POST", "/1.0/certificates",
+            {"name": f"lxd-user-{uid}", "type": "client", "certificate": der, **limite})
+        cambio(f"certificado limitado a {proyecto}")
+    elif any(certs[huella].get(k) != v for k, v in limite.items()):
+        api("PATCH", f"/1.0/certificates/{huella}", limite)
+        cambio(f"certificado existente limitado a {proyecto}")
+    # Al final: si existe users/<UID>, lxd-user ya no hace su preparación.
+    if temporal:
+        os.rename(temporal, destino)
+        cambio(f"creado {destino}")
+    if denegado:
+        if os.path.exists(marca):
+            os.unlink(marca)
+        return
+
+    # 3. Red lxdbr-<UID> que pudo crear lxd-user
+    redes = {n["name"]: n for n in api("GET", "/1.0/networks?recursion=1")}
+    if vieja in redes:
+        if redes[vieja].get("used_by"):
+            aviso(f"la red {vieja} sigue en uso; no se borra")
+        else:
+            api("DELETE", f"/1.0/networks/{vieja}")
+            cambio(f"red {vieja} borrada")
+
+    # 4. Cliente lxc que apunta a default ("Certificate is restricted").
+    #    Como el propio usuario: root no debe seguir enlaces de su home.
+    orden = (
+        'f="$1/snap/lxd/common/config/config.yml"; [ -f "$f" ] || exit 0; '
+        "sed -n '/^  local:/,/^  [^ ]/p' \"$f\" | grep -q '^    project: default$' || exit 0; "
+        "sed -i \"/^  local:/,/^  [^ ]/ s/^    project: default\\$/    project: $2/\" \"$f\" && echo si"
+    )
+    r = subprocess.run(["/bin/sh", "-c", orden, "sh", u.pw_dir, proyecto], text=True, capture_output=True,
+                       cwd="/", user=u.pw_uid, group=u.pw_gid, extra_groups=[])
+    if r.stdout.strip() == "si":
+        cambio(f"el cliente lxc usa ahora el proyecto {proyecto}")
+
+    # 5. Marca: el inicio de sesión ya no tiene que repetir nada de esto.
+    if completo:
+        with open(marca, "w") as f:
+            f.write(u.pw_name + "\n")
+    elif os.path.exists(marca):
+        os.unlink(marca)
+
+
+try:
+    main()
+except (ErrorLXD, OSError, subprocess.SubprocessError) as e:
+    sys.exit(f"ERROR: {e}")

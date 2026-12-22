@@ -1,0 +1,84 @@
+---
+# PRUEBA: LXD multiusuario (lxd-user) en lugar del grupo lxd (equivalente a root).
+# - Crea el grupo lxdusers y hace que lxd-user lo use (snap set lxd daemon.user.group).
+# - Saca a los usuarios locales (uid 1000-59999) del grupo lxd y los mete en lxdusers.
+#   Con lxd_quitar_libvirt=true también los saca de libvirt (la otra vía a root).
+# - Cada usuario tendrá su propio proyecto restringido user-<UID>.
+#
+# AVISO: la siguiente ejecución del playbook normal (grupos: ...,lxd,...) vuelve a
+# meter a los usuarios en lxd y deshace la prueba.
+#
+# Uso (desde baba-yaga, en playbooks-elpuig):
+#   ansible-playbook -i hosts aux-lxd-usuarios.yml -l 10.0.4.152
+#   ansible-playbook -i hosts aux-lxd-usuarios.yml -l 10.0.4.152 -e lxd_quitar_libvirt=true
+- hosts: all
+  user: root
+  gather_facts: false
+  vars:
+    lxd_grupo_usuarios: lxdusers
+    lxd_quitar_libvirt: false
+
+  tasks:
+    - name: Comprueba que LXD está instalado
+      command: snap list lxd
+      changed_when: false
+
+    - name: Crea el grupo {{ lxd_grupo_usuarios }}
+      group:
+        name: "{{ lxd_grupo_usuarios }}"
+        system: true
+
+    - name: Valor actual de daemon.user.group
+      command: snap get lxd daemon.user.group
+      register: grupo_actual
+      changed_when: false
+      failed_when: false
+
+    - name: lxd-user acepta al grupo {{ lxd_grupo_usuarios }}
+      command: snap set lxd daemon.user.group={{ lxd_grupo_usuarios }}
+      when: grupo_actual.stdout | trim != lxd_grupo_usuarios
+      notify: reinicia lxd
+
+    - name: Usuarios locales (uid 1000-59999)
+      shell: getent passwd | awk -F':' '$3>=1000 && $3<60000 {print $1}'
+      register: usuarios
+      changed_when: false
+
+    - name: Mete a los usuarios en {{ lxd_grupo_usuarios }}
+      user:
+        name: "{{ item }}"
+        groups: "{{ lxd_grupo_usuarios }}"
+        append: true
+      loop: "{{ usuarios.stdout_lines }}"
+
+    - name: Saca a los usuarios del grupo lxd
+      command: gpasswd -d {{ item }} lxd
+      loop: "{{ usuarios.stdout_lines }}"
+      register: r
+      changed_when: r.rc == 0
+      failed_when: r.rc != 0 and 'not a member' not in r.stderr
+      environment:
+        LC_ALL: C
+
+    - name: Saca a los usuarios del grupo libvirt
+      command: gpasswd -d {{ item }} libvirt
+      loop: "{{ usuarios.stdout_lines }}"
+      register: r
+      changed_when: r.rc == 0
+      failed_when: r.rc != 0 and 'not a member' not in r.stderr
+      environment:
+        LC_ALL: C
+      when: lxd_quitar_libvirt | bool
+
+    - name: Estado final de los grupos
+      command: getent group lxd {{ lxd_grupo_usuarios }} libvirt
+      register: grupos_finales
+      changed_when: false
+
+    - name: Muestra los grupos
+      debug:
+        var: grupos_finales.stdout_lines
+
+  handlers:
+    - name: reinicia lxd
+      command: snap restart lxd

@@ -1,0 +1,187 @@
+# LXD sin el grupo lxd (que equivale a root). Sustituye a lxd-dir.
+# Sirve para un equipo nuevo y para uno que ya tiene LXD: cada tarea mira el
+# estado real y solo cambia lo que falta. No reinicia LXD ni para contenedores.
+#
+# Va en `roles`, en el lugar de lxd-dir (ANTES de crear los usuarios).
+# Quién usa LXD lo decide el playbook poniendo lxd-users en `grupos`,
+# sin `lxd`. El rol no añade a nadie; solo vacía el grupo lxd.
+# El proyecto de cada usuario se prepara al iniciar sesión (PAM).
+
+- name: LXD | Instala el snap
+  snap:
+    name: lxd
+  register: lxd_snap
+  until: lxd_snap is succeeded
+  retries: 3
+  delay: 30
+
+- name: LXD | Espera a que responda
+  command: /snap/bin/lxd waitready --timeout=120
+  changed_when: false
+
+# --- Configuración general -------------------------------------------------
+
+- name: LXD | Almacenamiento {{ lxd_pool }}
+  shell: |
+    set -e
+    /snap/bin/lxc query /1.0/storage-pools/{{ lxd_pool }} >/dev/null 2>&1 && exit 0
+    /snap/bin/lxc storage create {{ lxd_pool }} {{ lxd_pool_driver }}
+    echo CAMBIO
+  register: lxd_r
+  changed_when: "'CAMBIO' in lxd_r.stdout"
+
+- name: LXD | Red {{ lxd_red }} ({{ lxd_red_ipv4 }}, NAT, sin IPv6)
+  shell: |
+    set -e
+    lxc=/snap/bin/lxc
+    if ! $lxc query /1.0/networks/{{ lxd_red }} >/dev/null 2>&1; then
+      $lxc network create {{ lxd_red }} ipv4.address={{ lxd_red_ipv4 }} ipv4.nat=true ipv6.address=none
+      echo CAMBIO
+      exit 0
+    fi
+    pon() {
+      [ "$($lxc network get {{ lxd_red }} "$1")" = "$2" ] && return 0
+      $lxc network set {{ lxd_red }} "$1=$2"
+      echo "CAMBIO $1"
+    }
+    pon ipv4.address {{ lxd_red_ipv4 }}
+    pon ipv4.nat true
+    pon ipv6.address none
+  register: lxd_r
+  changed_when: "'CAMBIO' in lxd_r.stdout"
+
+- name: LXD | Perfil default del proyecto default
+  shell: |
+    set -e
+    lxc=/snap/bin/lxc
+    d=$($lxc profile device list default --project default)
+    echo "$d" | grep -qx root || { $lxc profile device add default root disk path=/ pool={{ lxd_pool }} --project default; echo CAMBIO; }
+    echo "$d" | grep -qx eth0 || { $lxc profile device add default eth0 nic name=eth0 network={{ lxd_red }} --project default; echo CAMBIO; }
+  register: lxd_r
+  changed_when: "'CAMBIO' in lxd_r.stdout"
+
+# Un antiguo miembro de lxd pudo abrir la API a la red: sería otra puerta.
+- name: LXD | La API no escucha en la red
+  shell: |
+    set -e
+    [ -z "$(/snap/bin/lxc config get core.https_address)" ] && exit 0
+    /snap/bin/lxc config unset core.https_address
+    echo CAMBIO
+  register: lxd_r
+  changed_when: "'CAMBIO' in lxd_r.stdout"
+
+# --- Acceso ----------------------------------------------------------------
+
+- name: LXD | Grupo {{ lxd_grupo_usuarios }}
+  group:
+    name: "{{ lxd_grupo_usuarios }}"
+    system: true
+
+# El hook configure del snap cambia el grupo del socket al momento.
+# El grupo ya tiene que existir.
+- name: LXD | lxd-user atiende al grupo {{ lxd_grupo_usuarios }}
+  shell: |
+    set -e
+    [ "$(snap get lxd daemon.user.group 2>/dev/null)" = "{{ lxd_grupo_usuarios }}" ] && exit 0
+    snap set lxd daemon.user.group={{ lxd_grupo_usuarios }}
+    echo CAMBIO
+  register: lxd_r
+  changed_when: "'CAMBIO' in lxd_r.stdout"
+
+- name: LXD | Miembros del grupo lxd
+  shell: getent group lxd | cut -d':' -f4 | tr ',' '\n' | sed '/^$/d'
+  register: lxd_miembros
+  changed_when: false
+
+- name: LXD | Vacía el grupo lxd
+  command: gpasswd -d {{ item }} lxd
+  loop: "{{ lxd_miembros.stdout_lines }}"
+
+- name: LXD | Copia lxd-preparar-usuario
+  copy:
+    src: lxd-preparar-usuario
+    dest: /usr/local/sbin/lxd-preparar-usuario
+    owner: root
+    group: root
+    mode: "0755"
+
+# --- Preparación al iniciar sesión (usuarios locales y de authd) -----------
+
+- name: LXD | Script de inicio de sesión
+  template:
+    src: lxd-users-sesion.j2
+    dest: /usr/local/sbin/lxd-users-sesion
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: LXD | Perfil PAM
+  copy:
+    src: pam-lxd-users
+    dest: /usr/share/pam-configs/lxd-users
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: LXD | Activa el perfil PAM
+  shell: |
+    set -e
+    grep -q lxd-users-sesion /etc/pam.d/common-session && exit 0
+    pam-auth-update --enable lxd-users
+    grep -q lxd-users-sesion /etc/pam.d/common-session
+    echo CAMBIO
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  register: lxd_r
+  changed_when: "'CAMBIO' in lxd_r.stdout"
+
+# Repaso de los que ya están en el grupo; los nuevos se preparan al entrar.
+- name: LXD | Miembros de {{ lxd_grupo_usuarios }}
+  shell: getent group {{ lxd_grupo_usuarios }} | cut -d':' -f4 | tr ',' '\n' | sed '/^$/d'
+  register: lxd_usuarios
+  changed_when: false
+
+- name: LXD | Proyecto restringido de cada miembro
+  command: /usr/local/sbin/lxd-preparar-usuario {{ item }}
+  environment:
+    LXD_RED: "{{ lxd_red }}"
+    LXD_POOL: "{{ lxd_pool }}"
+  loop: "{{ lxd_usuarios.stdout_lines }}"
+  register: lxd_preparar
+  changed_when: "'CAMBIO' in lxd_preparar.stdout"
+
+# --- Lo que quedaba de antes -----------------------------------------------
+
+- name: LXD | Pasa los contenedores parados de default a {{ lxd_migrar_a }}
+  shell: |
+    lxc=/snap/bin/lxc
+    p=user-$(id -u {{ lxd_migrar_a }}) || exit 1
+    for c in $($lxc list --project default -c n,s --format csv | awk -F',' '$2=="STOPPED" {print $1}'); do
+      if $lxc move "$c" --project default --target-project "$p" </dev/null; then
+        echo "CAMBIO $c pasa a $p"
+      else
+        echo "AVISO $c no se ha podido mover a $p"
+      fi
+    done
+  register: lxd_migrar
+  changed_when: "'CAMBIO' in lxd_migrar.stdout"
+  when: lxd_migrar_a | length > 0
+
+- name: LXD | Revisa restos
+  shell: |
+    lxc=/snap/bin/lxc
+    $lxc list --project default -c n,s --format csv | sed 's/^/AVISO instancia en el proyecto default: /'
+    $lxc query '/1.0/certificates?recursion=1' | python3 -c '
+    import json, sys
+    for c in json.load(sys.stdin):
+        if c["type"] == "client" and not c["restricted"]:
+            print("AVISO certificado de cliente SIN restringir:", c["name"], c["fingerprint"][:12])'
+  register: lxd_restos
+  changed_when: false
+
+- name: LXD | Avisos
+  debug:
+    msg: "{{ lxd_avisos }}"
+  vars:
+    lxd_avisos: "{{ ((lxd_preparar.results | map(attribute='stdout_lines') | flatten) + (lxd_migrar.stdout_lines | default([])) + lxd_restos.stdout_lines) | select('search', 'AVISO') | list }}"
+  when: lxd_avisos | length > 0

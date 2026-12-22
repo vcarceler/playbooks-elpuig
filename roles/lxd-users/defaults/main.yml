@@ -1,0 +1,12 @@
+# Grupo que da acceso a LXD a través de lxd-user (un proyecto restringido por usuario).
+lxd_grupo_usuarios: lxd-users
+# Red y almacenamiento comunes.
+lxd_red: lxdbr0
+lxd_red_ipv4: 172.16.0.1/24
+lxd_pool: default
+lxd_pool_driver: dir
+# Segundos que puede retrasar, como mucho, el inicio de sesión.
+lxd_sesion_espera: 20
+# Opcional: usuario que recibe los contenedores PARADOS del proyecto default.
+# Vacío = no se mueve nada, solo se avisa.
+lxd_migrar_a: ""

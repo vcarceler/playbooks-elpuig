@@ -1,0 +1,19 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Lo llama pam_exec al abrir sesión. Prepara LXD la primera vez que entra un
+# miembro de {{ lxd_grupo_usuarios }}. Nunca impide el inicio de sesión.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+[ "$PAM_TYPE" = open_session ] && [ -n "$PAM_USER" ] && [ "$(id -u)" = 0 ] || exit 0
+id -nG -- "$PAM_USER" 2>/dev/null | tr ' ' '\n' | grep -qxF '{{ lxd_grupo_usuarios }}' || exit 0
+uid=$(id -u -- "$PAM_USER") || exit 0
+[ "$uid" -ge 1000 ] || exit 0
+
+# Ya preparado para este mismo usuario
+[ "$(cat "/var/lib/lxd-users/$uid" 2>/dev/null)" = "$PAM_USER" ] &&
+    [ -f "/var/snap/lxd/common/lxd-user/users/$uid/client.crt" ] && exit 0
+
+LXD_RED='{{ lxd_red }}' LXD_POOL='{{ lxd_pool }}' \
+    timeout -k 2 {{ lxd_sesion_espera }} /usr/local/sbin/lxd-preparar-usuario "$PAM_USER" 2>&1 </dev/null |
+    logger -t lxd-users
+exit 0
