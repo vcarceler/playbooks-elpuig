@@ -30,7 +30,7 @@
     - gnome-dconf-2404
       #- wireshark
     - kvm
-    - lxd-dir
+    - lxd-users
     - glpi-agent
     - wireguard
     - nm-unmanage-wg0
