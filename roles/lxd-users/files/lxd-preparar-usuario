@@ -34,6 +34,32 @@ RED = os.environ.get("LXD_RED", "lxdbr0")
 POOL = os.environ.get("LXD_POOL", "default")
 
 
+# Pone el proyecto en el remoto "local" de config.yml. lxc no escribe la clave
+# project cuando es default, así que lo normal es que falte. Otro valor se respeta.
+CLIENTE = r"""
+import re, sys
+f = sys.argv[1] + "/snap/lxd/common/config/config.yml"
+try:
+    t = open(f).read()
+except FileNotFoundError:
+    sys.exit(0)
+m = re.search(r"^( +)local:[ ]*\n((?:\1 +.*\n?)+)", t, re.M)
+if not m:
+    sys.exit("no hay remoto local en " + f)
+bloque = m.group(2)
+if re.search(r"^ +project:(?! *[\"']?default[\"']? *$)", bloque, re.M):
+    sys.exit(0)
+bloque = re.sub(r"^ +project:.*\n?", "", bloque, flags=re.M)
+if not bloque.endswith("\n"):
+    bloque += "\n"
+sangria = re.match(" +", bloque).group(0)
+bloque += sangria + "project: " + sys.argv[2] + "\n"
+with open(f, "w") as d:
+    d.write(t[:m.start(2)] + bloque + t[m.end(2):])
+print("si")
+"""
+
+
 class ErrorLXD(Exception):
     pass
 
@@ -269,15 +295,13 @@ def main():
 
     # 4. Cliente lxc que apunta a default ("Certificate is restricted").
     #    Como el propio usuario: root no debe seguir enlaces de su home.
-    orden = (
-        'f="$1/snap/lxd/common/config/config.yml"; [ -f "$f" ] || exit 0; '
-        "sed -n '/^  local:/,/^  [^ ]/p' \"$f\" | grep -q '^    project: default$' || exit 0; "
-        "sed -i \"/^  local:/,/^  [^ ]/ s/^    project: default\\$/    project: $2/\" \"$f\" && echo si"
-    )
-    r = subprocess.run(["/bin/sh", "-c", orden, "sh", u.pw_dir, proyecto], text=True, capture_output=True,
-                       cwd="/", user=u.pw_uid, group=u.pw_gid, extra_groups=[])
+    r = subprocess.run([sys.executable, "-I", "-c", CLIENTE, u.pw_dir, proyecto], text=True,
+                       capture_output=True, cwd="/", user=u.pw_uid, group=u.pw_gid, extra_groups=[])
     if r.stdout.strip() == "si":
         cambio(f"el cliente lxc usa ahora el proyecto {proyecto}")
+    elif r.returncode:
+        completo = False
+        aviso(f"no se ha podido revisar la configuración del cliente lxc: {r.stderr.strip()[-200:]}")
 
     # 5. Marca: el inicio de sesión ya no tiene que repetir nada de esto.
     if completo:
