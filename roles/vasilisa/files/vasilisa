@@ -9,7 +9,8 @@
 # - Si el espacio disponible está por debajo del umbral borra los ficheros
 #   en el directorio descargas y en la papelera de cada usuario.
 #
-# - Si LXD está instalado detiene cada uno de los contenedores encendidos.
+# - Si LXD está instalado detiene los contenedores encendidos de todos
+#   los proyectos.
 #
 # - Si hay iconos de usuario personalizados en /var/lib/AccountsService/icons
 #   los borra.
@@ -112,20 +113,30 @@ then
 fi
 
 #
-# Checks for LXD RUNNING containers to stop
+# Checks for LXD RUNNING containers to stop (all projects)
 #
 LXC="/snap/bin/lxc"
 if [ -f $LXC ]
 then
 	log "There are LXD running containers?"
 
-	for container in `$LXC list -c n,s --format csv | grep RUNNING | cut -f1 -d','`
+	# </dev/null: lxc no debe consumir la lista que lee el bucle
+	$LXC list --all-projects -c e,n,s --format csv | while IFS=, read -r project container state
 	do
-		# Stop container
-		log "Stop container $container"
-		$LXC stop $container && log "Stopped $container"
-	done
+		case "$state" in
+			RUNNING|FROZEN) ;;
+			*) continue ;;
+		esac
 
+		log "Stop container $container (project $project)"
+		if $LXC stop --project "$project" --timeout 60 "$container" </dev/null \
+			|| $LXC stop --project "$project" --force "$container" </dev/null
+		then
+			log "Stopped $container (project $project)"
+		else
+			log "Could not stop $container (project $project)"
+		fi
+	done
 fi
 
 #
