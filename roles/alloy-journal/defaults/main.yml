@@ -15,6 +15,7 @@ alloy_journal_max_age: "12h"
 #    - warning o más grave (0-4) de cualquier origen;
 #    - todo lo de las units de sesión/acceso, SMART y paquetes (snap/flatpak);
 #    - notice/info de sudo, su, pkexec y polkitd (escalada de privilegios);
+#    - lxd-users: preparación de LXD al iniciar sesión (CAMBIO, AVISO y ERROR);
 #    - mensajes del kernel del subsistema USB (conexión/desconexión de dispositivos).
 #    - cambios de cuentas y grupos (useradd, usermod, passwd, gpasswd...) y login/sulogin;
 #    - kernel e init (systemd PID 1), solo notice/info: solo se guardan
@@ -22,7 +23,7 @@ alloy_journal_max_age: "12h"
 #      y target por defecto), para detectar arranques en recovery/rescue/emergency.
 #    Poner ".*" para enviar todo el journal.
 alloy_journal_drop_regex: "4;user@.*\\.service;.*"
-alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper|vasilisa|report-idalu)\\.service;.*|[0-6];(cron|virtualbox|dkms|fwupd)\\.service;.*|[0-6];NetworkManager\\.service;.*|[0-6];.*;(sudo|su|pkexec|polkitd);.*|[0-6];.*;kernel;usb|[0-6];.*;(useradd|usermod|userdel|groupadd|groupmod|groupdel|gpasswd|chpasswd|passwd|chage|login|sulogin);.*|[5-6];;kernel;|[5-6];init\\.scope;systemd;"
+alloy_journal_keep_regex: "[0-4];.*|[0-7];(gdm|authd|ssh|systemd-logind|sirin|smartd|snapd|flatpak-system-helper|vasilisa|report-idalu)\\.service;.*|[0-6];(cron|virtualbox|dkms|fwupd)\\.service;.*|[0-6];NetworkManager\\.service;.*|[0-6];.*;(sudo|su|pkexec|polkitd|lxd-users);.*|[0-6];.*;kernel;usb|[0-6];.*;(useradd|usermod|userdel|groupadd|groupmod|groupdel|gpasswd|chpasswd|passwd|chage|login|sulogin);.*|[5-6];;kernel;|[5-6];init\\.scope;systemd;"
 
 # Entradas notice/info (5-6) del kernel sin subsistema y de init (systemd PID 1) que se marcan
 # para filtrarlas por texto: de ellas solo se envían las que casan con
