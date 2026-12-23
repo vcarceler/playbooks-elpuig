@@ -45,3 +45,6 @@ alloy_varlogs_files:
 
 # Argumentos extra del servicio: UI solo en localhost y sin estadísticas a Grafana Labs.
 alloy_custom_args: "--server.http.listen-addr=127.0.0.1:12345 --disable-reporting"
+
+# Tiempo máximo que Alloy puede retrasar el apagado para enviar lo pendiente.
+alloy_stop_timeout: "5s"

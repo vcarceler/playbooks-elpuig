@@ -67,6 +67,33 @@
     path: /etc/alloy/config.yaml
     state: absent
 
+# Si Loki no responde al apagar, Alloy reintenta 15 s y retrasa el apagado.
+- name: alloy - Directorio de ajustes de systemd
+  file:
+    path: /etc/systemd/system/alloy.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: alloy - Espera como mucho {{ alloy_stop_timeout }} al parar
+  copy:
+    dest: /etc/systemd/system/alloy.service.d/apagado.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Gestionado por Ansible (alloy-journal)
+      [Service]
+      TimeoutStopSec={{ alloy_stop_timeout }}
+      SendSIGKILL=yes
+  register: alloy_apagado
+
+- name: alloy - Recarga systemd
+  systemd:
+    daemon_reload: yes
+  when: alloy_apagado.changed
+
 - name: alloy - Habilita y arranca el servicio
   systemd:
     name: alloy
