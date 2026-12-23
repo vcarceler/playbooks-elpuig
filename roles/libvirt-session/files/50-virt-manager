@@ -1,0 +1,4 @@
+# Gestionado por Ansible (libvirt-session)
+[org/virt-manager/virt-manager/connections]
+uris=['qemu:///session']
+autoconnect=['qemu:///session']

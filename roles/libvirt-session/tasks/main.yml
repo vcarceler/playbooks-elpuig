@@ -1,0 +1,172 @@
+# KVM y libvirt SIN el grupo libvirt (que equivale a root). Sustituye al rol kvm.
+#
+# Cada usuario ejecuta sus VM con su propio UID (qemu:///session) y las conecta
+# a la red NAT virbr0 mediante qemu-bridge-helper.
+#
+# En el playbook, `grupos` debe llevar kvm y NO libvirt.
+# Es idempotente y no toca las VM que existan en qemu:///system.
+
+- name: LIBVIRT | Instala KVM, libvirt y virt-manager
+  apt:
+    update_cache: yes
+    pkg:
+      - bridge-utils
+      - dconf-cli
+      - libguestfs-tools
+      - libvirt-clients
+      - libvirt-daemon-system
+      - ovmf
+      - qemu-system-x86
+      - virt-manager
+      - virtinst
+  register: libvirt_apt
+  until: libvirt_apt is succeeded
+  retries: 3
+  delay: 30
+
+- name: LIBVIRT | Virtualización anidada
+  lineinfile:
+    path: /etc/modprobe.d/kvm.conf
+    create: yes
+    line: 'options kvm_intel nested=1'
+
+# --- Acceso ----------------------------------------------------------------
+
+# Los miembros de sudo se quedan: ya pueden ser root, y el paquete los vuelve
+# a añadir a libvirt en cada actualización.
+- name: LIBVIRT | Miembros del grupo libvirt sin sudo
+  shell: |
+    sudoers=",$(getent group sudo | cut -d':' -f4),"
+    for u in $(getent group libvirt | cut -d':' -f4 | tr ',' ' '); do
+      case "$sudoers" in *",$u,"*) ;; *) echo "$u" ;; esac
+    done
+  register: libvirt_miembros
+  changed_when: false
+
+- name: LIBVIRT | Saca del grupo libvirt a quien no tiene sudo
+  command: gpasswd -d {{ item }} libvirt
+  loop: "{{ libvirt_miembros.stdout_lines }}"
+
+- name: LIBVIRT | Grupo kvm
+  group:
+    name: kvm
+    system: true
+
+# --- Red NAT ---------------------------------------------------------------
+
+# Ubuntu no activa la red si el equipo se instaló en la WiFi (192.168.240.0/20):
+# su instalador cree que choca con 192.168.122.0/24.
+- name: LIBVIRT | Red {{ libvirt_red }} definida, activa y con arranque automático
+  shell: |
+    export LC_ALL=C
+    v="virsh -c qemu:///system"
+    n="{{ libvirt_red }}"
+    if ! $v net-info "$n" >/dev/null 2>&1; then
+      $v net-define /usr/share/libvirt/networks/default.xml >/dev/null || exit 1
+      echo "CAMBIO red $n definida"
+    fi
+    info=$($v net-info "$n") || exit 1
+    if echo "$info" | grep -Eq '^Autostart: +no'; then
+      $v net-autostart "$n" >/dev/null || exit 1
+      echo "CAMBIO red $n con arranque automático"
+    fi
+    if echo "$info" | grep -Eq '^Active: +no'; then
+      if e=$($v net-start "$n" 2>&1 >/dev/null); then
+        echo "CAMBIO red $n arrancada"
+      else
+        echo "AVISO la red $n no arranca:" $e
+      fi
+    fi
+  register: libvirt_net
+  changed_when: "'CAMBIO' in libvirt_net.stdout"
+
+# --- Conexión de las VM de usuario a virbr0 ---------------------------------
+
+# setuid root, pero solo lo pueden ejecutar los miembros de kvm.
+# dpkg-statoverride conserva los permisos al actualizar QEMU.
+- name: LIBVIRT | Permisos de qemu-bridge-helper (root:kvm 4750)
+  shell: |
+    h=/usr/lib/qemu/qemu-bridge-helper
+    [ "$(dpkg-statoverride --list $h)" = "root kvm 4750 $h" ] &&
+      [ "$(stat -c '%U %G %a' $h)" = "root kvm 4750" ] && exit 0
+    if dpkg-statoverride --list $h >/dev/null; then
+      dpkg-statoverride --remove $h || exit 1
+    fi
+    dpkg-statoverride --update --add root kvm 4750 $h || exit 1
+    echo CAMBIO
+  register: libvirt_helper
+  changed_when: "'CAMBIO' in libvirt_helper.stdout"
+
+- name: LIBVIRT | Directorio /etc/qemu
+  file:
+    path: /etc/qemu
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Siempre DESPUÉS de los permisos: si Boxes ve este fichero usa virbr0 sin
+# comprobar el setuid, y la VM no arrancaría.
+- name: LIBVIRT | Único puente permitido, {{ libvirt_puente }}
+  copy:
+    dest: /etc/qemu/bridge.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Gestionado por Ansible (libvirt-session)
+      allow {{ libvirt_puente }}
+
+# --- qemu:///session por defecto ---------------------------------------------
+
+- name: LIBVIRT | virsh y virt-install usan qemu:///session
+  copy:
+    src: libvirt-session.sh
+    dest: /etc/profile.d/libvirt-session.sh
+    owner: root
+    group: root
+    mode: "0644"
+
+# Mismo bloque que gnome-dconf-2404, sin `mode` para no cambiarlo en cada pasada.
+- name: LIBVIRT | Perfil dconf user
+  blockinfile:
+    dest: /etc/dconf/profile/user
+    create: yes
+    block: |
+      user-db:user
+      system-db:local
+  register: libvirt_dconf_perfil
+
+- name: LIBVIRT | Directorio de dconf
+  file:
+    path: /etc/dconf/db/local.d
+    state: directory
+
+# Solo es el valor por defecto: no cambia las cuentas que ya usaron virt-manager.
+- name: LIBVIRT | virt-manager usa qemu:///session
+  copy:
+    src: 50-virt-manager
+    dest: /etc/dconf/db/local.d/50-virt-manager
+    owner: root
+    group: root
+    mode: "0644"
+  register: libvirt_dconf
+
+- name: LIBVIRT | dconf update
+  command: dconf update
+  when: libvirt_dconf_perfil.changed or libvirt_dconf.changed
+
+# --- Avisos ------------------------------------------------------------------
+
+- name: LIBVIRT | VM que quedan en qemu:///system
+  shell: |
+    virsh -c qemu:///system list --all --name | sed '/^$/d; s/^/AVISO VM en el sistema, no visible para los usuarios: /'
+  register: libvirt_restos
+  changed_when: false
+
+- name: LIBVIRT | Avisos
+  debug:
+    msg: "{{ libvirt_avisos }}"
+  vars:
+    libvirt_avisos: "{{ (libvirt_net.stdout_lines + libvirt_restos.stdout_lines) | select('search', 'AVISO') | list }}"
+  when: libvirt_avisos | length > 0

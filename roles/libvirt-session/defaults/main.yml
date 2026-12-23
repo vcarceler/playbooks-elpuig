@@ -1,0 +1,3 @@
+# Red NAT de libvirt y su puente. Es el único puente que pueden usar las VM.
+libvirt_red: default
+libvirt_puente: virbr0

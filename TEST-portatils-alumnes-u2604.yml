@@ -7,7 +7,7 @@
     # He tenido que quitar los grupos sambashare,ubridge
     # Añado tty para que puedan utilizar minicom con un cable
     # Añado netdev para que puedan seleccionar red wifi
-    grupos: adm,cdrom,dialout,kvm,libvirt,lpadmin,lxd-users,netdev,plugdev,tty,vboxusers
+    grupos: adm,cdrom,dialout,kvm,lpadmin,lxd-users,netdev,plugdev,tty,vboxusers
 
   roles:
     - delete-users
@@ -29,7 +29,7 @@
     - software
     - gnome-dconf-2404
       #- wireshark
-    - kvm
+    - libvirt-session
     - lxd-users
     - glpi-agent
     - wireguard
