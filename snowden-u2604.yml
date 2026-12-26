@@ -31,6 +31,7 @@
     - lxd-users
     - glpi-agent
     - convidat-pam
+    - authd
     - apagado-1455
     - apagado-2130
 
