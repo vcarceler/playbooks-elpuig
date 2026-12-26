@@ -27,8 +27,8 @@
     - software
       #- gnome-dconf-2404
     - wireshark
-    - kvm
-    - lxd-dir
+    - libvirt-session
+    - lxd-users
     - glpi-agent
     - convidat-pam
     - authd
